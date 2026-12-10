@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+@theme {
+  --color-midnight: #101319;
+  --color-midnight-2: #171c26;
+  --color-fuel: #ff6500;
+  --color-fuel-dark: #d65400;
+  --color-soft: #f7f8fa;
+  --color-steel: #a4adb8;
+  --color-line: #e3e6eb;
+  --font-sans: "Inter", ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html {
+  background: var(--color-soft);
+}
+
+body {
+  font-family: var(--font-sans);
+  color: var(--color-midnight);
+  -webkit-font-smoothing: antialiased;
+}

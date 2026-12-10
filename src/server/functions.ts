@@ -1,0 +1,188 @@
+import { createServerFn } from '@tanstack/react-start'
+import { z } from 'zod'
+import {
+  getCallRecording,
+  getSalesPipeline,
+  getThread,
+  listCalls,
+  listConversations,
+  listOpportunities,
+  moveOpportunity,
+  sendReply,
+} from './ghl'
+import { checkCredentials, clearSessionCookie, makeSessionCookie, readSession, requireTenant, setCookieHeader } from './session'
+import { dashboardSentIds, dismissCard, dismissedCardKeys, recordDashboardSend } from './store'
+import { getTenant } from './tenants'
+
+export const loginFn = createServerFn({ method: 'POST' })
+  .validator((d: unknown) => z.object({ email: z.string(), password: z.string() }).parse(d))
+  .handler(async ({ data }) => {
+    const session = checkCredentials(data.email, data.password)
+    if (!session) throw new Error('Those details do not match. Check and try again.')
+    setCookieHeader(makeSessionCookie(session.email, session.tenantId))
+    return { tenantName: getTenant(session.tenantId).name }
+  })
+
+export const logoutFn = createServerFn({ method: 'POST' }).handler(async () => {
+  setCookieHeader(clearSessionCookie())
+  return { ok: true }
+})
+
+export const meFn = createServerFn({ method: 'GET' }).handler(async () => {
+  const session = readSession()
+  if (!session) return null
+  const tenant = getTenant(session.tenantId)
+  return { email: session.email, tenantId: tenant.id, tenantName: tenant.name }
+})
+
+export interface InboxCard {
+  key: string
+  kind: 'reply' | 'attention'
+  title: string
+  body: string | null
+  conversationId?: string
+  contactId?: string | null
+  opportunityId?: string
+  when: string | null
+}
+
+function londonToday(): string {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' })
+}
+function londonDay(iso: string | null): string | null {
+  if (!iso) return null
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return null
+  return d.toLocaleDateString('en-CA', { timeZone: 'Europe/London' })
+}
+
+export const todayFn = createServerFn({ method: 'GET' }).handler(async () => {
+  const { tenant } = requireTenant()
+  const [pipeline, opportunities, conversations, calls] = await Promise.all([
+    getSalesPipeline(tenant),
+    listOpportunities(tenant),
+    listConversations(tenant, { limit: 100 }),
+    listCalls(tenant).catch(() => []),
+  ])
+  const today = londonToday()
+  const open = opportunities.filter((o) => o.status === 'open')
+  const stats = {
+    openJobs: open.length,
+    pipelineValue: open.reduce((sum, o) => sum + (o.monetaryValue || 0), 0),
+    newLeadsToday: opportunities.filter((o) => londonDay(o.createdAt) === today).length,
+    waitingReplies: conversations.filter((c) => c.unreadCount > 0 && c.lastMessageDirection === 'inbound').length,
+    callsToday: calls.filter((c) => londonDay(c.createdAt) === today).length,
+  }
+
+  const dismissed = dismissedCardKeys(tenant.id)
+  const cards: InboxCard[] = []
+  for (const c of conversations) {
+    if (c.unreadCount > 0 && c.lastMessageDirection === 'inbound') {
+      const key = `reply:${c.id}:${c.lastMessageDate ?? ''}`
+      if (!dismissed.has(key)) {
+        cards.push({
+          key,
+          kind: 'reply',
+          title: c.contactName ?? 'Customer',
+          body: c.lastMessageBody,
+          conversationId: c.id,
+          contactId: c.contactId,
+          when: c.lastMessageDate ? new Date(c.lastMessageDate).toISOString() : null,
+        })
+      }
+    }
+  }
+  const exceptionStageIds = new Set(pipeline.stages.filter((s) => s.name === 'Technical exception').map((s) => s.id))
+  for (const o of opportunities) {
+    if (exceptionStageIds.has(o.pipelineStageId) && o.status === 'open') {
+      const key = `attention:${o.id}:${o.updatedAt ?? ''}`
+      if (!dismissed.has(key)) {
+        cards.push({
+          key,
+          kind: 'attention',
+          title: o.name,
+          body: 'This job is sat at Technical exception and needs a human decision before it can move.',
+          opportunityId: o.id,
+          when: o.updatedAt,
+        })
+      }
+    }
+  }
+  return { tenantName: tenant.name, stats, cards }
+})
+
+export const dismissCardFn = createServerFn({ method: 'POST' })
+  .validator((d: unknown) => z.object({ key: z.string() }).parse(d))
+  .handler(async ({ data }) => {
+    const { tenant } = requireTenant()
+    dismissCard(tenant.id, data.key)
+    return { ok: true }
+  })
+
+export const boardFn = createServerFn({ method: 'GET' }).handler(async () => {
+  const { tenant } = requireTenant()
+  const [pipeline, opportunities] = await Promise.all([getSalesPipeline(tenant), listOpportunities(tenant)])
+  return { pipeline, opportunities, stageHints: tenant.stageHints ?? {}, tenantName: tenant.name }
+})
+
+export const moveOpportunityFn = createServerFn({ method: 'POST' })
+  .validator((d: unknown) =>
+    z.object({ opportunityId: z.string(), stageId: z.string(), status: z.string().optional() }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const { tenant } = requireTenant()
+    const updated = await moveOpportunity(tenant, data.opportunityId, data.stageId, data.status)
+    return { opportunity: updated }
+  })
+
+export const conversationsFn = createServerFn({ method: 'GET' })
+  .validator((d: unknown) =>
+    z
+      .object({
+        query: z.string().optional(),
+        lastMessageType: z.string().optional(),
+        contactId: z.string().optional(),
+      })
+      .parse(d ?? {}),
+  )
+  .handler(async ({ data }) => {
+    const { tenant } = requireTenant()
+    const conversations = await listConversations(tenant, {
+      query: data.query || undefined,
+      lastMessageType: data.lastMessageType || undefined,
+      contactId: data.contactId || undefined,
+      limit: 100,
+    })
+    return { conversations, pilotSendAllowlist: tenant.pilotSendAllowlist ?? null }
+  })
+
+export const threadFn = createServerFn({ method: 'GET' })
+  .validator((d: unknown) => z.object({ conversationId: z.string() }).parse(d))
+  .handler(async ({ data }) => {
+    const { tenant } = requireTenant()
+    const messages = await getThread(tenant, data.conversationId, dashboardSentIds(tenant.id))
+    return { messages }
+  })
+
+export const replyFn = createServerFn({ method: 'POST' })
+  .validator((d: unknown) => z.object({ contactId: z.string(), message: z.string().min(1) }).parse(d))
+  .handler(async ({ data }) => {
+    const { tenant } = requireTenant()
+    const result = await sendReply(tenant, data.contactId, data.message)
+    recordDashboardSend(tenant.id, result.messageId)
+    return result
+  })
+
+export const callsFn = createServerFn({ method: 'GET' }).handler(async () => {
+  const { tenant } = requireTenant()
+  const calls = await listCalls(tenant)
+  return { calls, tenantName: tenant.name }
+})
+
+export const recordingFn = createServerFn({ method: 'POST' })
+  .validator((d: unknown) => z.object({ messageId: z.string() }).parse(d))
+  .handler(async ({ data }) => {
+    const { tenant } = requireTenant()
+    const url = await getCallRecording(tenant, data.messageId)
+    return { url }
+  })
