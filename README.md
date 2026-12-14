@@ -120,7 +120,16 @@ the parent agent, not this repo:
    pilot login, as in Ops).
 3. Run `supabase/migrations/0001_tenants.sql` and
    `supabase/migrations/0002_decisions_and_rosewoods.sql` against the
-   project's Supabase and move the tenant registry + app store into it.
+   project's Supabase. The app store already reads/writes those tables
+   (swapped 14 Dec 2026, see the build report): set the project secrets
+   `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` and the store uses
+   Supabase; with neither set it falls back to the pilot's local JSON
+   file. One extra one-off in the Supabase SQL editor: the store records
+   card dismissals against a shared system user, so insert that user
+   into `auth.users` with id `11111111-1111-4111-8111-111111111111`
+   (any email, e.g. `system@sales.renderfuel.co.uk`) before first use.
+   The tenant registry still comes from `src/server/tenants.ts` until
+   Supabase Auth replaces the pilot login, as in Ops.
 4. DNS: add the `sales` subdomain at GoDaddy pointing at the Studio
    hosting (same pattern as `ops.renderfuel.co.uk` -> vibe.ludicrous.cloud)
    and attach the custom domain in the Studio project.

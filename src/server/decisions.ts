@@ -101,7 +101,7 @@ export interface NewDecision {
   slot?: string
 }
 
-export function fileDecision(tenant: TenantConfig, input: NewDecision): DecisionCard {
+export async function fileDecision(tenant: TenantConfig, input: NewDecision): Promise<DecisionCard> {
   const card: DecisionCard = {
     id: randomUUID(),
     tenantId: tenant.id,
@@ -118,7 +118,7 @@ export function fileDecision(tenant: TenantConfig, input: NewDecision): Decision
     decidedBy: null,
     result: null,
   }
-  addDecisionCard(card)
+  await addDecisionCard(card)
   return card
 }
 
@@ -134,9 +134,9 @@ export interface DecisionsView {
  * still waiting (due), cards filed for a later slot (upcoming), and
  * cards decided in the last 24 hours so the client can see outcomes.
  */
-export function listDecisions(tenant: TenantConfig): DecisionsView {
+export async function listDecisions(tenant: TenantConfig): Promise<DecisionsView> {
   const now = Date.now()
-  const all = listDecisionCards(tenant.id)
+  const all = await listDecisionCards(tenant.id)
   const waiting = all.filter((c) => c.status === 'pending' || c.status === 'edit_requested')
   return {
     due: waiting.filter((c) => new Date(c.slot).getTime() <= now),
@@ -148,8 +148,8 @@ export function listDecisions(tenant: TenantConfig): DecisionsView {
   }
 }
 
-function mustGet(tenant: TenantConfig, id: string): DecisionCard {
-  const card = getDecisionCard(tenant.id, id)
+async function mustGet(tenant: TenantConfig, id: string): Promise<DecisionCard> {
+  const card = await getDecisionCard(tenant.id, id)
   if (!card) throw new Error('That decision card no longer exists.')
   return card
 }
@@ -165,14 +165,14 @@ export async function approveDecision(
   id: string,
   decidedBy: string,
 ): Promise<DecisionCard> {
-  const card = mustGet(tenant, id)
+  const card = await mustGet(tenant, id)
   if (card.status !== 'pending') throw new Error('That decision has already been dealt with.')
   const stamp = { decidedAt: new Date().toISOString(), decidedBy }
   try {
     if (card.action.type === 'send_message') {
       const sent = await sendReply(tenant, card.action.contactId, card.action.message)
-      recordDashboardSend(tenant.id, sent.messageId)
-      return updateDecisionCard(tenant.id, id, {
+      await recordDashboardSend(tenant.id, sent.messageId)
+      return await updateDecisionCard(tenant.id, id, {
         ...stamp,
         status: 'done',
         result: 'Sent. You can see it in Messages.',
@@ -180,19 +180,19 @@ export async function approveDecision(
     }
     if (card.action.type === 'move_opportunity') {
       const after = await moveOpportunity(tenant, card.action.opportunityId, card.action.stageId)
-      return updateDecisionCard(tenant.id, id, {
+      return await updateDecisionCard(tenant.id, id, {
         ...stamp,
         status: 'done',
         result: `Done. The job now sits at ${card.action.stageName ?? 'the new stage'} (confirmed in HighLevel, stage ${after.pipelineStageId}).`,
       })
     }
-    return updateDecisionCard(tenant.id, id, {
+    return await updateDecisionCard(tenant.id, id, {
       ...stamp,
       status: 'approved',
       result: 'Approved. Monty will action this and update you.',
     })
   } catch (err) {
-    updateDecisionCard(tenant.id, id, {
+    await updateDecisionCard(tenant.id, id, {
       ...stamp,
       status: 'failed',
       result: err instanceof Error ? err.message : 'The action failed.',
@@ -202,10 +202,10 @@ export async function approveDecision(
 }
 
 /** Decline a card. Final: a declined card is never re-presented. */
-export function declineDecision(tenant: TenantConfig, id: string, decidedBy: string): DecisionCard {
-  const card = mustGet(tenant, id)
+export async function declineDecision(tenant: TenantConfig, id: string, decidedBy: string): Promise<DecisionCard> {
+  const card = await mustGet(tenant, id)
   if (card.status !== 'pending') throw new Error('That decision has already been dealt with.')
-  return updateDecisionCard(tenant.id, id, {
+  return await updateDecisionCard(tenant.id, id, {
     status: 'declined',
     decidedAt: new Date().toISOString(),
     decidedBy,
@@ -214,16 +214,16 @@ export function declineDecision(tenant: TenantConfig, id: string, decidedBy: str
 }
 
 /** Send a card back to Monty with an edit suggestion. */
-export function requestDecisionEdit(
+export async function requestDecisionEdit(
   tenant: TenantConfig,
   id: string,
   note: string,
   decidedBy: string,
-): DecisionCard {
-  const card = mustGet(tenant, id)
+): Promise<DecisionCard> {
+  const card = await mustGet(tenant, id)
   if (card.status !== 'pending') throw new Error('That decision has already been dealt with.')
   if (!note.trim()) throw new Error('Say what you would like changed.')
-  return updateDecisionCard(tenant.id, id, {
+  return await updateDecisionCard(tenant.id, id, {
     status: 'edit_requested',
     editNote: note.trim(),
     decidedBy,
@@ -238,18 +238,18 @@ export function requestDecisionEdit(
  * slot is still in the future keeps it too. Either way the slot does not
  * move backwards.
  */
-export function redraftDecision(
+export async function redraftDecision(
   tenant: TenantConfig,
   id: string,
   patch: { body?: string | null; message?: string },
-): DecisionCard {
-  const card = mustGet(tenant, id)
+): Promise<DecisionCard> {
+  const card = await mustGet(tenant, id)
   if (card.status !== 'edit_requested') throw new Error('That card is not waiting on a redraft.')
   const action =
     card.action.type === 'send_message' && patch.message
       ? { ...card.action, message: patch.message }
       : card.action
-  return updateDecisionCard(tenant.id, id, {
+  return await updateDecisionCard(tenant.id, id, {
     body: patch.body !== undefined ? patch.body : card.body,
     action,
     status: 'pending',

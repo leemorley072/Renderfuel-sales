@@ -55,7 +55,7 @@ export type DecisionViewCard = DecisionCard
 
 export const decisionsFn = createServerFn({ method: 'GET' }).handler(async () => {
   const { tenant } = requireTenant()
-  const view = listDecisions(tenant)
+  const view = await listDecisions(tenant)
   return { ...view, tenantName: tenant.name }
 })
 
@@ -71,7 +71,7 @@ export const declineDecisionFn = createServerFn({ method: 'POST' })
   .validator((d: unknown) => z.object({ id: z.string() }).parse(d))
   .handler(async ({ data }) => {
     const { session, tenant } = requireTenant()
-    const card = declineDecision(tenant, data.id, session.email)
+    const card = await declineDecision(tenant, data.id, session.email)
     return { card }
   })
 
@@ -79,7 +79,7 @@ export const editDecisionFn = createServerFn({ method: 'POST' })
   .validator((d: unknown) => z.object({ id: z.string(), note: z.string().min(1) }).parse(d))
   .handler(async ({ data }) => {
     const { session, tenant } = requireTenant()
-    const card = requestDecisionEdit(tenant, data.id, data.note, session.email)
+    const card = await requestDecisionEdit(tenant, data.id, data.note, session.email)
     return { card }
   })
 
@@ -91,7 +91,7 @@ export const redraftDecisionFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const { session, tenant } = requireTenant()
     if (session.role !== 'agency') throw new Error('Only the RenderFuel team can redraft a decision.')
-    const card = redraftDecision(tenant, data.id, { body: data.body, message: data.message })
+    const card = await redraftDecision(tenant, data.id, { body: data.body, message: data.message })
     return { card }
   })
 
@@ -121,7 +121,7 @@ export const fileDecisionFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const { session, tenant } = requireTenant()
     if (session.role !== 'agency') throw new Error('Only the RenderFuel team can file a decision.')
-    const card = fileDecision(tenant, {
+    const card = await fileDecision(tenant, {
       tab: data.tab,
       kind: data.kind,
       title: data.title,
@@ -171,7 +171,7 @@ export const todayFn = createServerFn({ method: 'GET' }).handler(async () => {
     callsToday: calls.filter((c) => londonDay(c.createdAt) === today).length,
   }
 
-  const dismissed = dismissedCardKeys(tenant.id)
+  const dismissed = await dismissedCardKeys(tenant.id)
   const cards: InboxCard[] = []
   for (const c of conversations) {
     if (c.unreadCount > 0 && c.lastMessageDirection === 'inbound') {
@@ -212,7 +212,7 @@ export const dismissCardFn = createServerFn({ method: 'POST' })
   .validator((d: unknown) => z.object({ key: z.string() }).parse(d))
   .handler(async ({ data }) => {
     const { tenant } = requireTenant()
-    dismissCard(tenant.id, data.key)
+    await dismissCard(tenant.id, data.key)
     return { ok: true }
   })
 
@@ -257,7 +257,7 @@ export const threadFn = createServerFn({ method: 'GET' })
   .validator((d: unknown) => z.object({ conversationId: z.string() }).parse(d))
   .handler(async ({ data }) => {
     const { tenant } = requireTenant()
-    const messages = await getThread(tenant, data.conversationId, dashboardSentIds(tenant.id))
+    const messages = await getThread(tenant, data.conversationId, await dashboardSentIds(tenant.id))
     return { messages }
   })
 
@@ -266,7 +266,7 @@ export const replyFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const { tenant } = requireTenant()
     const result = await sendReply(tenant, data.contactId, data.message)
-    recordDashboardSend(tenant.id, result.messageId)
+    await recordDashboardSend(tenant.id, result.messageId)
     return result
   })
 
