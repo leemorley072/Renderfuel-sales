@@ -80,7 +80,10 @@ async function viaCli(
   ]
   if (idempotencyKey) args.push('--idempotency-key', idempotencyKey)
   const stdout = await new Promise<string>((resolve, reject) => {
-    execFile('/opt/hatch/bin/ghl', args, { timeout: 120_000, maxBuffer: 16 * 1024 * 1024 }, (err, out, stderr) => {
+    // The bridge is usually seconds but has taken 6+ minutes on a slow
+    // send (14 Dec 2026); a short timeout kills calls whose outcome is
+    // then unknown, so allow generous time.
+    execFile('/opt/hatch/bin/ghl', args, { timeout: 600_000, maxBuffer: 16 * 1024 * 1024 }, (err, out, stderr) => {
       if (err) reject(new Error(`ghl ${operationId} failed: ${stderr || err.message}`))
       else resolve(out)
     })
@@ -399,10 +402,44 @@ export async function sendReply(
       { write: true },
     ),
   )
-  return {
-    conversationId: String(data.conversationId ?? ''),
-    messageId: String(data.messageId ?? ''),
+  const conversationId = String(data.conversationId ?? '')
+  const messageId = String(data.messageId ?? '')
+  // Verify by read-back, never by the send call's own return: HighLevel
+  // accepts the send (201) even when delivery then fails, for example
+  // when the location has no working phone number (Rosewoods, 14 Dec
+  // 2026: sends showed status "failed" in the thread). Poll the thread
+  // briefly; a "failed" status means nothing reached the customer, so
+  // the send is reported as failed, not sent.
+  if (conversationId && messageId) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 8_000))
+      try {
+        const thread = asRecord(
+          await ghl(tenant.locationId, 'get-messages', {
+            path: { conversationId },
+            query: { limit: 50 },
+          }),
+        )
+        const nested = asRecord(thread.messages)
+        const msgs = (Array.isArray(thread.messages) ? thread.messages : (nested.messages ?? [])) as Array<
+          Record<string, unknown>
+        >
+        const mine = msgs.find((m) => String(m.id) === messageId)
+        if (mine) {
+          if (String(mine.status ?? '') === 'failed') {
+            throw new Error(
+              'The message was not delivered. HighLevel shows it as failed in the thread, so nothing reached the customer. This account may not have a working phone number yet.',
+            )
+          }
+          break
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message.startsWith('The message was not delivered')) throw err
+        /* read-back hiccup: keep polling, the send itself already landed */
+      }
+    }
   }
+  return { conversationId, messageId }
 }
 
 export interface CallLog {

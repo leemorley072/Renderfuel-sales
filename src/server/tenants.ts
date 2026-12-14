@@ -61,6 +61,24 @@ export const TENANTS: TenantConfig[] = [
       'Deferred nurture': 'Not now. The nurture sequence checks back in later.',
     },
   },
+  {
+    id: 'rosewoods',
+    name: 'Rosewoods Plastering Projects',
+    locationId: 'fCAWTunQvRe3FoTWWPka',
+    salesPipelineId: 'huQeTOUjiPfR2T12VPEq', // Residential Sales
+    // PILOT: sends only to the TEST contact (Lee's own mobile) until Lee
+    // approves live sending for Rosewoods.
+    pilotSendAllowlist: ['fJ9jUUZoqPGe1Dcpp8Vq'], // TEST - Dan Dashboard Build contact only
+    stageHints: {
+      'New Lead': 'A fresh lead. Nothing chases it yet, it needs a first touch.',
+      Contacted: 'We have reached out. The follow-up sequence keeps trying.',
+      'Site Visit Booked': 'Survey booked. The customer gets a reminder before the visit.',
+      'Quote Sent': 'Jobs moved here get their quote chased automatically until they reply.',
+      'Quote Follow-Up': 'The customer is talking. Keep the conversation moving.',
+      'Won – Job Booked': 'Won and booked in. Moving a job here starts the handover to operations.',
+      Lost: 'Closed as lost. The long-term nurture keeps in touch.',
+    },
+  },
 ]
 
 export function getTenant(id: string): TenantConfig {

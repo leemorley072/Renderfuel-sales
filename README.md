@@ -32,6 +32,9 @@ Spec: `~/workspace/your_files/renderfuel-sales-dashboard-spec.md` (Lee, 10 Dec 2
   app's tenants table. Each tenant is keyed by its HighLevel location ID.
 - Tenant number one is House Rendering Experts (location
   `ueQy8gO8cg2ov0yoYXAt`, pipeline C01 `2ffpVr4c5cgs6OY9dBu3`).
+- Tenant number two is Rosewoods Plastering Projects (location
+  `fCAWTunQvRe3FoTWWPka`, pipeline "Residential Sales"
+  `huQeTOUjiPfR2T12VPEq`), added 14 Dec 2026 with the Decisions view.
 - A tenant can point its Voice AI call logs at a different location/agent
   (`voiceLocationId`, `voiceAgentId`) - HRE's qualifier agent lives in the
   RenderFuel location, so its call logs are read from there.
@@ -53,15 +56,40 @@ Spec: `~/workspace/your_files/renderfuel-sales-dashboard-spec.md` (Lee, 10 Dec 2
   stage explaining what a move triggers.
 - **Calls** - Voice AI call logs for the tenant: caller, time, duration,
   answered by, summary, transcript, and a recording lookup.
+- **Decisions** - the client approval view (added 14 Dec 2026). Two tabs,
+  "RenderFuel Sales decisions" and "RenderFuel Ops decisions". Monty files
+  decision cards into timed batches (slots 06:00 and 18:00 Europe/London);
+  a card appears when its slot arrives. The client can Approve (the action
+  runs straight away: a message is sent, a job is moved, or it is marked
+  for Monty to action), Suggest an edit (Monty redrafts the card and it
+  comes back at the same slot), or Decline (final, never actioned). Cards
+  decided in the last day stay visible with their outcome. Cards live in
+  the app store (`sales_decision_cards` in Supabase in production,
+  `supabase/migrations/0002_decisions_and_rosewoods.sql`); Monty files them
+  with `node scripts/file-decision.mjs`. The Ops tab is fed from the same
+  store: Monty bridges Ops decisions manually until the Ops app can feed
+  them directly. Sends are verified by read-back: HighLevel accepts a send
+  even when delivery fails, so `sendReply` reads the thread back and only
+  reports success when the message is not marked failed.
 
 ## Pilot safety
 
 While a tenant is in pilot, `pilotSendAllowlist` in its tenant config lists
 the only contact IDs the server will send a message to. For HRE that is the
-TEST contact only (`AYtdrQEYVH4q2yrJ2zvj`). The check happens server-side in
-`sendReply` before anything reaches HighLevel, so no real customer can be
-messaged from the pilot. Clear the allowlist per tenant when Lee approves
-live sending for that tenant.
+TEST contact only (`AYtdrQEYVH4q2yrJ2zvj`); for Rosewoods the TEST contact
+`fJ9jUUZoqPGe1Dcpp8Vq`. The check happens server-side in `sendReply` before
+anything reaches HighLevel, so no real customer can be messaged from the
+pilot. Clear the allowlist per tenant when Lee approves live sending for
+that tenant.
+
+Logins are numbered env users (`SALES_USER_<n>_EMAIL` / `_PASSWORD` /
+`_TENANT` / `_ROLE` / `_DISABLED`, see `.env.example`). Roles: `owner` (the
+client) and `agency` (Lee's operator login, which sees the client's
+dashboard exactly as they do, badged "RenderFuel operator view"). A user
+with no password or `DISABLED=1` cannot log in and is told their login
+switches on when their invite is sent; that is how a client's login is
+held until Lee invites them. Dan's Rosewoods login is in exactly that
+state (created 14 Dec 2026, invite pending, nothing sent to him).
 
 ## Running the pilot on this VM
 
@@ -90,10 +118,27 @@ the parent agent, not this repo:
    `GHL_TOKEN_<LOCATION_ID>`. Set `GHL_TRANSPORT=api`,
    `SESSION_SECRET`, and the login env (until Supabase Auth replaces the
    pilot login, as in Ops).
-3. Run `supabase/migrations/0001_tenants.sql` against the project's
-   Supabase and move the tenant registry + app store into it.
+3. Run `supabase/migrations/0001_tenants.sql` and
+   `supabase/migrations/0002_decisions_and_rosewoods.sql` against the
+   project's Supabase and move the tenant registry + app store into it.
 4. DNS: add the `sales` subdomain at GoDaddy pointing at the Studio
    hosting (same pattern as `ops.renderfuel.co.uk` -> vibe.ludicrous.cloud)
    and attach the custom domain in the Studio project.
-5. Test with the TEST contact/opportunity first, then clear the HRE
-   allowlist when Lee says the pilot has proved itself.
+5. Test with the TEST contact/opportunity first, then clear each tenant's
+   allowlist when Lee says that tenant has proved itself.
+6. Rosewoods needs a phone number before any approved message can
+   deliver: the location had no active numbers at all on 14 Dec 2026
+   (checked via the API), so sends are accepted by HighLevel and then
+   marked failed in the thread. Add an LC-Phone number to the Rosewoods
+   sub-account (or connect Dan's own number) and the same approval flow
+   delivers; the dashboard already reports the failure honestly until
+   then.
+
+Status 14 Dec 2026: the Rosewoods tenant and Decisions view are built and
+click-tested on this VM against TEST data in the Rosewoods sub-account
+only (job move there and back confirmed in HighLevel; approval, edit and
+decline loop confirmed; message approval confirmed to report delivery
+failure honestly while the account has no number). The app runs locally
+at http://localhost:4173. Steps 1-4 above are still outstanding, so
+sales.renderfuel.co.uk is not live yet. Full build report:
+`~/workspace/dan-dashboard-build-2026-12-14.md`.

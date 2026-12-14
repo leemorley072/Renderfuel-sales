@@ -10,7 +10,18 @@ import {
   moveOpportunity,
   sendReply,
 } from './ghl'
+import {
+  approveDecision,
+  declineDecision,
+  fileDecision,
+  listDecisions,
+  redraftDecision,
+  requestDecisionEdit,
+  type DecisionCard,
+} from './decisions'
 import { checkCredentials, clearSessionCookie, makeSessionCookie, readSession, requireTenant, setCookieHeader } from './session'
+
+export type { CallLog, Opportunity } from './ghl'
 import { dashboardSentIds, dismissCard, dismissedCardKeys, recordDashboardSend } from './store'
 import { getTenant } from './tenants'
 
@@ -19,7 +30,7 @@ export const loginFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const session = checkCredentials(data.email, data.password)
     if (!session) throw new Error('Those details do not match. Check and try again.')
-    setCookieHeader(makeSessionCookie(session.email, session.tenantId))
+    setCookieHeader(makeSessionCookie(session.email, session.tenantId, session.role))
     return { tenantName: getTenant(session.tenantId).name }
   })
 
@@ -32,8 +43,94 @@ export const meFn = createServerFn({ method: 'GET' }).handler(async () => {
   const session = readSession()
   if (!session) return null
   const tenant = getTenant(session.tenantId)
-  return { email: session.email, tenantId: tenant.id, tenantName: tenant.name }
+  return { email: session.email, tenantId: tenant.id, tenantName: tenant.name, role: session.role }
 })
+
+/* ------------------------------------------------------------------ */
+/* Decisions (approvals view): two tabs, Sales and Ops. See            */
+/* src/server/decisions.ts for the model.                              */
+/* ------------------------------------------------------------------ */
+
+export type DecisionViewCard = DecisionCard
+
+export const decisionsFn = createServerFn({ method: 'GET' }).handler(async () => {
+  const { tenant } = requireTenant()
+  const view = listDecisions(tenant)
+  return { ...view, tenantName: tenant.name }
+})
+
+export const approveDecisionFn = createServerFn({ method: 'POST' })
+  .validator((d: unknown) => z.object({ id: z.string() }).parse(d))
+  .handler(async ({ data }) => {
+    const { session, tenant } = requireTenant()
+    const card = await approveDecision(tenant, data.id, session.email)
+    return { card }
+  })
+
+export const declineDecisionFn = createServerFn({ method: 'POST' })
+  .validator((d: unknown) => z.object({ id: z.string() }).parse(d))
+  .handler(async ({ data }) => {
+    const { session, tenant } = requireTenant()
+    const card = declineDecision(tenant, data.id, session.email)
+    return { card }
+  })
+
+export const editDecisionFn = createServerFn({ method: 'POST' })
+  .validator((d: unknown) => z.object({ id: z.string(), note: z.string().min(1) }).parse(d))
+  .handler(async ({ data }) => {
+    const { session, tenant } = requireTenant()
+    const card = requestDecisionEdit(tenant, data.id, data.note, session.email)
+    return { card }
+  })
+
+/** Operator only: Monty/Lee redraft a card after an edit suggestion. */
+export const redraftDecisionFn = createServerFn({ method: 'POST' })
+  .validator((d: unknown) =>
+    z.object({ id: z.string(), body: z.string().nullable().optional(), message: z.string().optional() }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const { session, tenant } = requireTenant()
+    if (session.role !== 'agency') throw new Error('Only the RenderFuel team can redraft a decision.')
+    const card = redraftDecision(tenant, data.id, { body: data.body, message: data.message })
+    return { card }
+  })
+
+/** Operator only: file a new decision card for the client. */
+export const fileDecisionFn = createServerFn({ method: 'POST' })
+  .validator((d: unknown) =>
+    z
+      .object({
+        tab: z.enum(['sales', 'ops']),
+        kind: z.string().min(1),
+        title: z.string().min(1),
+        body: z.string().nullable().optional(),
+        action: z.union([
+          z.object({ type: z.literal('send_message'), contactId: z.string(), message: z.string() }),
+          z.object({
+            type: z.literal('move_opportunity'),
+            opportunityId: z.string(),
+            stageId: z.string(),
+            stageName: z.string().optional(),
+          }),
+          z.object({ type: z.literal('none') }),
+        ]),
+        slot: z.string().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const { session, tenant } = requireTenant()
+    if (session.role !== 'agency') throw new Error('Only the RenderFuel team can file a decision.')
+    const card = fileDecision(tenant, {
+      tab: data.tab,
+      kind: data.kind,
+      title: data.title,
+      body: data.body ?? null,
+      action: data.action,
+      slot: data.slot,
+    })
+    return { card }
+  })
 
 export interface InboxCard {
   key: string

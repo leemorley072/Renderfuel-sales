@@ -1,5 +1,5 @@
 import { HeadContent, Link, Outlet, Scripts, createRootRoute, useRouterState } from '@tanstack/react-router'
-import { CalendarCheck, LayoutDashboard, MessagesSquare, PhoneCall, LogOut } from 'lucide-react'
+import { CalendarCheck, LayoutDashboard, ListChecks, MessagesSquare, PhoneCall, LogOut } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { logoutFn, meFn } from '../server/functions'
 import appCss from '../styles.css?url'
@@ -40,6 +40,7 @@ function RootDocument({ children }: { children: ReactNode }) {
 
 const NAV = [
   { to: '/', label: 'Today', icon: LayoutDashboard },
+  { to: '/decisions', label: 'Decisions', icon: ListChecks },
   { to: '/messages', label: 'Messages', icon: MessagesSquare },
   { to: '/pipeline', label: 'Pipeline', icon: CalendarCheck },
   { to: '/calls', label: 'Calls', icon: PhoneCall },
@@ -63,6 +64,11 @@ function RootLayout() {
               Render<span className="text-fuel">Fuel</span> <span className="font-semibold text-steel">Sales</span>
             </span>
             <span className="hidden text-sm text-steel sm:inline">{me.tenantName}</span>
+            {me.role === 'agency' && (
+              <span className="hidden rounded-full bg-white/10 px-2 py-0.5 text-xs text-steel sm:inline">
+                RenderFuel operator view
+              </span>
+            )}
           </div>
           <button
             className="flex items-center gap-1.5 text-sm text-steel transition hover:text-white"

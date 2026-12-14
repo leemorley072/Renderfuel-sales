@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CallsRouteImport } from './routes/calls'
+import { Route as DecisionsRouteImport } from './routes/decisions'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MessagesRouteImport } from './routes/messages'
 import { Route as PipelineRouteImport } from './routes/pipeline'
@@ -23,6 +24,11 @@ const IndexRoute = IndexRouteImport.update({
 const CallsRoute = CallsRouteImport.update({
   id: '/calls',
   path: '/calls',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DecisionsRoute = DecisionsRouteImport.update({
+  id: '/decisions',
+  path: '/decisions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -44,6 +50,7 @@ const PipelineRoute = PipelineRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/calls': typeof CallsRoute
+  '/decisions': typeof DecisionsRoute
   '/login': typeof LoginRoute
   '/messages': typeof MessagesRoute
   '/pipeline': typeof PipelineRoute
@@ -51,6 +58,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/calls': typeof CallsRoute
+  '/decisions': typeof DecisionsRoute
   '/login': typeof LoginRoute
   '/messages': typeof MessagesRoute
   '/pipeline': typeof PipelineRoute
@@ -59,21 +67,31 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/calls': typeof CallsRoute
+  '/decisions': typeof DecisionsRoute
   '/login': typeof LoginRoute
   '/messages': typeof MessagesRoute
   '/pipeline': typeof PipelineRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/calls' | '/login' | '/messages' | '/pipeline'
+  fullPaths:
+    '/' | '/calls' | '/decisions' | '/login' | '/messages' | '/pipeline'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/calls' | '/login' | '/messages' | '/pipeline'
-  id: '__root__' | '/' | '/calls' | '/login' | '/messages' | '/pipeline'
+  to: '/' | '/calls' | '/decisions' | '/login' | '/messages' | '/pipeline'
+  id:
+    | '__root__'
+    | '/'
+    | '/calls'
+    | '/decisions'
+    | '/login'
+    | '/messages'
+    | '/pipeline'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CallsRoute: typeof CallsRoute
+  DecisionsRoute: typeof DecisionsRoute
   LoginRoute: typeof LoginRoute
   MessagesRoute: typeof MessagesRoute
   PipelineRoute: typeof PipelineRoute
@@ -93,6 +111,13 @@ declare module '@tanstack/react-router' {
       path: '/calls'
       fullPath: '/calls'
       preLoaderRoute: typeof CallsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/decisions': {
+      id: '/decisions'
+      path: '/decisions'
+      fullPath: '/decisions'
+      preLoaderRoute: typeof DecisionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -122,6 +147,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CallsRoute: CallsRoute,
+  DecisionsRoute: DecisionsRoute,
   LoginRoute: LoginRoute,
   MessagesRoute: MessagesRoute,
   PipelineRoute: PipelineRoute,
